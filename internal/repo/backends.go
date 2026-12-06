@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -185,6 +186,10 @@ func (b *s3Backend) put(ctx context.Context, p cpath.ContentPath, srcFile string
 		return 0, err
 	}
 	if err := b.r.m.S3.PutObject(ctx, b.bucket(), key, srcFile, checksum.Base64String(md5b)); err != nil {
+		// Another writer put the key between our HeadObject and our put.
+		if errors.Is(err, upstream.ErrObjectExists) {
+			return model.PutAlreadyExists, nil
+		}
 		return 0, err
 	}
 	return model.PutSuccess, nil

@@ -42,6 +42,18 @@ func NewS3Client(accessKey, secretKey, region string) *S3Client {
 	return &S3Client{cl: cl}
 }
 
+// newS3ClientAt is NewS3Client against another endpoint, path-style, for tests.
+func newS3ClientAt(endpoint string) *S3Client {
+	cl := s3.NewFromConfig(aws.Config{
+		Region:      "us-east-1",
+		Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
+	}, func(o *s3.Options) {
+		o.BaseEndpoint = aws.String(endpoint)
+		o.UsePathStyle = true
+	})
+	return &S3Client{cl: cl}
+}
+
 // List mirrors S3Assist.list2: ListObjectsV2 with delimiter "/" under prefixDir
 // (a directory path ending in "/"). Common prefixes become directory entries
 // (with the prefix and trailing slash stripped); contents become objects. Order
@@ -117,20 +129,56 @@ func (c *S3Client) HeadObject(ctx context.Context, bucket, key string) (exists b
 	return true, nil
 }
 
-// PutObject uploads srcFile to key. contentMD5Base64, if non-empty, is sent as
-// the Content-MD5 header (mirrors ResolvedS3Repo.put).
+// ErrObjectExists is PutObject's answer when key already holds an object.
+var ErrObjectExists = errors.New("s3 object already exists")
+
+// PutObject uploads srcFile to key only if key holds no object, and answers
+// ErrObjectExists if it does. contentMD5Base64, if non-empty, is sent as the
+// Content-MD5 header (mirrors ResolvedS3Repo.put).
+//
+// The condition (If-None-Match: *) is checked by S3 itself, so a path is
+// written once even when two locus instances take a PUT of it at the same
+// moment, each having seen no object at its HeadObject
+// (FEATURE-20261206-locus-two-instances-separate-vms).
 func (c *S3Client) PutObject(ctx context.Context, bucket, key, srcFile, contentMD5Base64 string) error {
 	f, err := os.Open(srcFile)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	in := &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), Body: f}
+	in := &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), Body: f, IfNoneMatch: aws.String("*")}
 	if contentMD5Base64 != "" {
 		in.ContentMD5 = aws.String(contentMD5Base64)
 	}
 	_, err = c.cl.PutObject(ctx, in)
+	if isObjectExists(err) {
+		return ErrObjectExists
+	}
 	return err
+}
+
+// isObjectExists reports whether a conditional put failed because the key
+// holds an object: 412 PreconditionFailed, or 409 ConditionalRequestConflict
+// when another conditional put of the key was in flight.
+func isObjectExists(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		switch apiErr.ErrorCode() {
+		case "PreconditionFailed", "ConditionalRequestConflict":
+			return true
+		}
+	}
+	var respErr interface{ HTTPStatusCode() int }
+	if errors.As(err, &respErr) {
+		switch respErr.HTTPStatusCode() {
+		case 412, 409:
+			return true
+		}
+	}
+	return false
 }
 
 // IsNotFound reports whether an S3 error is a 404 / NoSuchKey / NotFound.
