@@ -29,7 +29,7 @@ func (b *httpBackend) resolvedAuth() *upstream.BasicAuth {
 
 func (b *httpBackend) entries0(ctx context.Context, p cpath.ContentPath) ([]model.DirectoryEntry, bool, error) {
 	target := b.r.cfg.URL.Join(p.FullPath())
-	resp, err := b.r.m.HTTP.Get(ctx, target, nil, true, b.r.m.newTempFile)
+	resp, err := b.r.m.HTTP.Get(ctx, target, nil, true, b.r.m.tempFileFunc(ctx))
 	if err != nil {
 		return nil, false, err
 	}
@@ -49,7 +49,7 @@ func (b *httpBackend) entries0(ctx context.Context, p cpath.ContentPath) ([]mode
 
 func (b *httpBackend) singleDownload0(ctx context.Context, p cpath.ContentPath) (model.DownloadResult, error) {
 	target := b.r.cfg.URL.JoinParts(p.Parts)
-	resp, err := b.r.m.HTTP.Get(ctx, target, b.resolvedAuth(), false, b.r.m.newTempFile)
+	resp, err := b.r.m.HTTP.Get(ctx, target, b.resolvedAuth(), false, b.r.m.tempFileFunc(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +149,7 @@ func (b *s3Backend) singleDownload0(ctx context.Context, p cpath.ContentPath) (m
 		return nil, errNoS3
 	}
 	key := b.keyPrefix().Append(p).AsFile().FullPath()
-	tmp, err := b.r.m.newTempFile()
+	tmp, err := b.r.m.newTempFile(ctx)
 	if err != nil {
 		return nil, err
 	}

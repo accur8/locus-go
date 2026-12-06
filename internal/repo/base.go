@@ -291,6 +291,7 @@ func (cl cacheLocation) toCacheFile(ctx context.Context) (model.RepoContent, err
 		_ = os.Remove(cl.file)
 		return nil, nil
 	}
+	markCacheUse(cl.file, fi.ModTime())
 	return model.CacheFile{File: cl.file, R: cl.repo}, nil
 }
 

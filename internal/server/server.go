@@ -39,6 +39,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		slog.Debug("repo", "level", level, "msg", msg, "err", err)
 	})
 	ctx := model.WithRepoLog(r.Context(), repoLog)
+	// Runs after resp.write below: a TempFile answer is served from its file.
+	ctx, removeTempFiles := repo.WithTempScope(ctx)
+	defer removeTempFiles()
 
 	context := fmt.Sprintf("%s %s", r.Method, r.URL.RequestURI())
 	slog.Debug("request", "ctx", context)
