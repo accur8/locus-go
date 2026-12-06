@@ -15,8 +15,8 @@ the artifact-serving endpoints (verified against `locus.accur8.net`).
 - `GET /repos/<repo>/<path>` — resolve content: local cache → backing repo
   download (with checksum validation), serving the file, a redirect, or
   generated content.
-- Generated content: directory `index.html` listings, `maven-metadata.xml`, and
-  `.md5` / `.sha1` / `.sha256` checksums.
+- Generated content: directory `index.html` listings, `maven-metadata.xml`,
+  `.md5` / `.sha1` / `.sha256` checksums, and an npm package's document (below).
 - `HEAD` (existence check) and `PUT` (upload to S3 or a local repo; multiplexers
   route writes to `repoForWrites`).
 - `?action=clearcache` and `?action=debug` query actions.
@@ -26,6 +26,45 @@ the artifact-serving endpoints (verified against `locus.accur8.net`).
   access granted by source subnet (honouring `X-Forwarded-For` from trusted
   proxy subnets).
 - `GET /` and `GET /repos` navigation pages.
+
+## npm packages
+
+A repository serves npm packages to `npm install` by name, which the Scala
+server did not. Nothing but a version's tarball is uploaded: the package's
+document, which a registry answers for a package and which lists its versions,
+is generated at the time of asking from the tarballs that are there, as
+`maven-metadata.xml` is. So a path is still written once.
+
+The layout under a repository is the npm registry's own:
+
+    npm/<name>/-/<file>.tgz             a version's tarball, as `npm pack` makes it
+    npm/@<scope>/<name>/-/<file>.tgz    the same for a scoped package
+    npm/<name>, npm/@<scope>/<name>     the package's document, generated
+
+A project names the registry for a scope in its `.npmrc` and installs by name:
+
+    @accur8:registry=https://<host>/repos/all/npm/
+
+    npm install @accur8/mesh
+
+To publish a version, PUT its tarball:
+
+    curl -u <user> -T accur8-mesh-0.1.0.tgz \
+      https://<host>/repos/releases/npm/@accur8/mesh/-/accur8-mesh-0.1.0.tgz
+
+- A version is what the tarball's own `package/package.json` says, not what the
+  file is called. The document's entry for a version is that `package.json`, so
+  npm sees the version's dependencies, with `dist`: the tarball's address, its
+  SHA-1 and its SHA-512.
+- `latest` is the tarball last uploaded.
+- Through a multiplexer the document has the versions of every member; through
+  one repository, that repository's.
+- A tarball that cannot be read, or whose `package.json` names another package,
+  is left out and logged.
+- `npm publish` does not work: it sends the document. A repository takes a
+  tarball by PUT, once.
+- What is read of a tarball is kept in memory for the life of the process: a
+  path is written once, so a tarball does not change.
 
 ## What is intentionally **not** ported
 
