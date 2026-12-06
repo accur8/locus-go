@@ -3,6 +3,7 @@
 package repo
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -72,15 +73,24 @@ func (m *Model) cacheRoot() string { return filepath.Join(m.dataDir, "cache") }
 func (m *Model) tempRoot() string  { return filepath.Join(m.dataDir, "temp") }
 
 // newTempFile creates a unique temp file path (parent dirs created), mirroring
-// ResolvedModel.tempFile (data/temp/YYYY/MM/DD/<uuid>).
-func (m *Model) newTempFile() (string, error) {
+// ResolvedModel.tempFile (data/temp/YYYY/MM/DD/<uuid>). The path is recorded
+// in ctx's temp scope (WithTempScope), whose cleanup removes it when the
+// request is done.
+func (m *Model) newTempFile(ctx context.Context) (string, error) {
 	now := time.Now()
 	sub := fmt.Sprintf("%d/%02d/%02d", now.Year(), int(now.Month()), now.Day())
 	dir := filepath.Join(m.tempRoot(), sub)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, randomID()), nil
+	file := filepath.Join(dir, randomID())
+	recordTempFile(ctx, file)
+	return file, nil
+}
+
+// tempFileFunc is newTempFile bound to ctx, for upstream.HTTPClient.Get.
+func (m *Model) tempFileFunc(ctx context.Context) upstream.TempFileFunc {
+	return func() (string, error) { return m.newTempFile(ctx) }
 }
 
 // WithWorkDir creates a unique temp directory, runs fn, then removes it

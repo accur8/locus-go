@@ -4,12 +4,14 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/accur8/locus-go/internal/buildinfo"
 	"github.com/accur8/locus-go/internal/config"
@@ -74,6 +76,15 @@ func run() error {
 	if err != nil {
 		return err
 	}
+
+	// A request removes its own temp files; the sweep catches what a crash
+	// left (a day is far longer than any request runs) and prunes cached
+	// copies nobody has asked for in 30 days, which can all be fetched again.
+	go m.RunSweeper(context.Background(), repo.SweepPolicy{
+		TempMaxAge:  24 * time.Hour,
+		CacheMaxAge: 30 * 24 * time.Hour,
+		Interval:    time.Hour,
+	})
 
 	subnets := config.NewSubnetManager(cfg.ProxyServerAddresses, cfg.AnonymousSubnets)
 	srv := server.New(cfg, m, subnets)

@@ -70,7 +70,7 @@ func (r *Repo) resolveFromZstSibling(ctx context.Context, p cpath.ContentPath) (
 	}
 
 	if !r.m.isCachable(p) {
-		tmp, err := r.m.newTempFile()
+		tmp, err := r.m.newTempFile(ctx)
 		if err != nil {
 			return nil, err
 		}
