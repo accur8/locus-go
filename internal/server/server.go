@@ -127,7 +127,25 @@ func (s *Server) doGet(ctx context.Context, r *http.Request, rp *repo.Repo, cp c
 	}
 }
 
+// externalBase is the scheme and host the client reached the server at: what a
+// proxy in front says (X-Forwarded-Proto, X-Forwarded-Host), else the request's own.
+func externalBase(r *http.Request) string {
+	scheme := r.Header.Get("X-Forwarded-Proto")
+	if scheme == "" {
+		scheme = "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+	}
+	host := r.Header.Get("X-Forwarded-Host")
+	if host == "" {
+		host = r.Host
+	}
+	return scheme + "://" + host
+}
+
 func (s *Server) doGet0(ctx context.Context, r *http.Request, rp *repo.Repo, cp cpath.ContentPath) (*response, error) {
+	ctx = model.WithBaseURL(ctx, externalBase(r))
 	rc, err := rp.ResolveContent(ctx, cp, true)
 	if err != nil {
 		return nil, err

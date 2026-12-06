@@ -42,6 +42,9 @@ func UberParse(s string) (DateTime, error) {
 	return DateTime{t: t}, nil
 }
 
+// UTC is the instant as RFC 3339 in UTC, to the second ("2026-12-06T02:04:00Z").
+func (d DateTime) UTC() string { return d.t.UTC().Format("2006-01-02T15:04:05Z") }
+
 // Epoch mirrors Scala DateTime.epoc = value.toEpochSecond(ZoneOffset.UTC):
 // the wall-clock fields reinterpreted at the UTC offset. Used only for ordering.
 func (d DateTime) Epoch() int64 {

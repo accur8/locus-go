@@ -139,10 +139,12 @@ func checksumHandlersFor(names []string) []checksum.Kind {
 // defaultGenerators mirrors ResolvedRepo.defaultContentGenerators order:
 // [ChecksumGenerator, GenerateMavenMetadata, GenerateIndexDotHtml], plus the
 // listing-only zstSiblingGenerator (it claims no path, so its position is
-// irrelevant to content resolution).
+// irrelevant to content resolution), plus npmDocumentGenerator, which the Scala
+// server did not have and which claims only npm/<name> and npm/@<scope>/<name>.
 var defaultGenerators = []model.ContentGenerator{
 	checksumGenerator{},
 	mavenMetadataGenerator{},
+	npmDocumentGenerator{},
 	indexHTMLGenerator{},
 	zstSiblingGenerator{},
 }
