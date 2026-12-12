@@ -33,6 +33,13 @@ func (checksumGenerator) Generate(ctx context.Context, _ string, checksumPath cp
 	if !ok {
 		return nil, nil
 	}
+	// A checksum the repo has (a publish uploads one beside each artifact) is served
+	// as it is: generating one means fetching the whole artifact, seconds for a build
+	// not yet cached. Only a checksum the repo lacks is generated.
+	// BUG-20261212-locus-head-uncached-file-slow
+	if stored, err := repo.ResolveContent(ctx, checksumPath, false); err != nil || stored != nil {
+		return stored, err
+	}
 	rc, err := repo.ResolveContent(ctx, basePath, true)
 	if err != nil {
 		return nil, err
