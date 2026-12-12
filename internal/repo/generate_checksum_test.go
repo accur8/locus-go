@@ -56,35 +56,32 @@ func contentOf(t *testing.T, rc model.RepoContent) string {
 	return string(b)
 }
 
-// A checksum the repo has is served as it is, not generated from the whole artifact; a checksum
-// the repo lacks is generated. BUG-20261212-locus-head-uncached-file-slow
-func TestAStoredChecksumIsServedNotGenerated(t *testing.T) {
+// A checksum is the digest of the content served, never a stored checksum file, which may name
+// other bytes; the digest of cached content is kept beside it in the cache, and the next ask reads
+// that. BUG-20261212-locus-head-uncached-file-slow
+func TestAChecksumAlwaysMatchesTheContentAndIsKept(t *testing.T) {
 	payload := []byte(strings.Repeat("a8 binary bytes\n", 4096))
 	sum := sha256.Sum256(payload)
-	generated := hex.EncodeToString(sum[:])
+	want := hex.EncodeToString(sum[:])
 	p := cpath.Parse("io/accur8/tool/1.0/tool-1.0-linux-amd64.zst.sha256")
 	ctx := context.Background()
 
-	// The stored file differs from what generating would give, so which one was served shows.
-	m := checksumFixture(t, payload, "stored-checksum  tool-1.0-linux-amd64.zst\n")
-	for _, name := range []string{"releases", "all"} {
-		rc, err := m.RepoByName(name).ResolveContent(ctx, p, true)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
+	for _, stored := range []string{"", "0000-a-stored-checksum-of-other-bytes  tool-1.0-linux-amd64.zst\n"} {
+		m := checksumFixture(t, payload, stored)
+		for _, name := range []string{"releases", "all"} {
+			for i := 0; i < 2; i++ { // the second ask reads the kept checksum
+				rc, err := m.RepoByName(name).ResolveContent(ctx, p, true)
+				if err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				if got := strings.TrimSpace(contentOf(t, rc)); got != want {
+					t.Fatalf("%s (stored %q), ask %d: served %q, want the content's %s", name, stored, i+1, got, want)
+				}
+			}
 		}
-		if got := contentOf(t, rc); !strings.HasPrefix(got, "stored-checksum") {
-			t.Fatalf("%s: served %q, want the stored checksum", name, got)
-		}
-	}
-
-	m = checksumFixture(t, payload, "")
-	for _, name := range []string{"releases", "all"} {
-		rc, err := m.RepoByName(name).ResolveContent(ctx, p, true)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if got := strings.TrimSpace(contentOf(t, rc)); got != generated {
-			t.Fatalf("%s: served %q, want the generated %s", name, got, generated)
+		kept, err := os.ReadFile(m.RepoByName("releases").cacheLocation(p.AppendExtension(keptChecksumExt)).file)
+		if err != nil || string(kept) != want {
+			t.Fatalf("kept checksum %q (%v), want %s", kept, err, want)
 		}
 	}
 }
