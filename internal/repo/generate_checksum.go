@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"os"
 	"strings"
 
 	"github.com/accur8/locus-go/internal/checksum"
@@ -33,19 +34,23 @@ func (checksumGenerator) Generate(ctx context.Context, _ string, checksumPath cp
 	if !ok {
 		return nil, nil
 	}
-	// A checksum the repo has (a publish uploads one beside each artifact) is served
-	// as it is: generating one means fetching the whole artifact, seconds for a build
-	// not yet cached. Only a checksum the repo lacks is generated.
-	// BUG-20261212-locus-head-uncached-file-slow
-	if stored, err := repo.ResolveContent(ctx, checksumPath, false); err != nil || stored != nil {
-		return stored, err
-	}
 	rc, err := repo.ResolveContent(ctx, basePath, true)
 	if err != nil {
 		return nil, err
 	}
 	if rc == nil {
 		return nil, nil
+	}
+
+	// A checksum is always the digest of the content served, never a file stored beside it,
+	// which could name other bytes. A digest of cached content is kept beside it in the
+	// cache, so the next ask reads it instead of hashing the content again.
+	// BUG-20261212-locus-head-uncached-file-slow
+	kept, keep := keptChecksum(rc, checksumPath)
+	if keep {
+		if raw, rerr := os.ReadFile(kept.file); rerr == nil && len(raw) > 0 {
+			return model.GeneratedContent{R: repo, ContentType: "", Content: string(raw)}, nil
+		}
 	}
 
 	var digest []byte
@@ -66,8 +71,33 @@ func (checksumGenerator) Generate(ctx context.Context, _ string, checksumPath cp
 	if err != nil {
 		return nil, err
 	}
-	return model.GeneratedContent{R: repo, ContentType: "", Content: checksum.HexString(digest)}, nil
+	sum := checksum.HexString(digest)
+	if keep {
+		if werr := kept.write(ctx, sum); werr != nil {
+			model.LogFrom(ctx).Warn("keeping a generated checksum failed", werr)
+		}
+	}
+	return model.GeneratedContent{R: repo, ContentType: "", Content: sum}, nil
 }
+
+// keptChecksum is where the generated checksum of content served from the cache is kept: the
+// checksum's path in the cache of the repo whose cache holds the content. Content not served
+// from a cache (a file of a local repo, generated content) keeps no checksum.
+func keptChecksum(rc model.RepoContent, checksumPath cpath.ContentPath) (cacheLocation, bool) {
+	c, ok := rc.(model.CacheFile)
+	if !ok {
+		return cacheLocation{}, false
+	}
+	owner, ok := c.R.(*Repo)
+	if !ok {
+		return cacheLocation{}, false
+	}
+	return owner.cacheLocation(checksumPath.AppendExtension(keptChecksumExt)), true
+}
+
+// keptChecksumExt marks a checksum locus generated and keeps, so that no checksum the cache
+// holds for another reason is taken for it.
+const keptChecksumExt = "generated"
 
 // checksumForPath finds the first configured handler whose extension the
 // filename ends with (mirrors ChecksumGenerator.checksumForPath).
