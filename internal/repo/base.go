@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/accur8/locus-go/internal/checksum"
 	"github.com/accur8/locus-go/internal/config"
@@ -15,6 +16,9 @@ import (
 )
 
 const standardRetryCount = 1
+
+// resolveBound is the longest a resolve runs, its client gone or not.
+const resolveBound = 5 * time.Minute
 
 // backend provides the per-repo-type behaviour the shared logic delegates to
 // (mirrors the abstract / overridable members of the ResolvedRepo trait).
@@ -89,6 +93,12 @@ func (r *Repo) ClearCache(ctx context.Context, p cpath.ContentPath) ([]model.Cle
 // cached then download, first non-nil wins; the result is written to cache.
 // One addition over the Scala: a miss then falls back to a .zst sibling.
 func (r *Repo) ResolveContent(ctx context.Context, p cpath.ContentPath, includeGenerated bool) (model.RepoContent, error) {
+	// A resolve runs to its end when its client goes away, bounded by resolveBound:
+	// a download cut off by a client's timeout cached nothing, so every later client
+	// paid for the whole download again and, with the same timeout, never got it.
+	// BUG-20261212-locus-head-uncached-file-slow
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resolveBound)
+	defer cancel()
 	var result model.RepoContent
 	var err error
 
